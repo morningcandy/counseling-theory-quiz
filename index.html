@@ -353,6 +353,28 @@
     color:#c99bb3;
     margin-top:24px;
   }
+  /* 도식(시각) 문제 */
+  .diagram-wrap{
+    width:100%;
+    overflow-x:auto;
+    background:#fff;
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:8px;
+    margin-bottom:12px;
+  }
+  .diagram-wrap svg{
+    width:100%;
+    height:auto;
+    display:block;
+  }
+  .prompt-vprompt{
+    font-size:16px;
+    font-weight:600;
+    line-height:1.55;
+    color:var(--text);
+    white-space:pre-line;
+  }
 </style>
 </head>
 <body>
@@ -395,7 +417,17 @@
     </div>
 
     <div class="card">
-      <h2>4. 문항 수</h2>
+      <h2>4. 문제 구성</h2>
+      <div class="opt-group" id="compGroup">
+        <button class="opt-btn active" data-val="concept">개념 문제</button>
+        <button class="opt-btn" data-val="visual">도식 문제</button>
+        <button class="opt-btn" data-val="mixed">개념+도식</button>
+      </div>
+      <div style="margin-top:8px;font-size:12px;color:var(--sub);">🖼️ 도식 문제는 그림(도표)을 보고 푸는 문항이에요.</div>
+    </div>
+
+    <div class="card">
+      <h2>5. 문항 수</h2>
       <div class="opt-group" id="countGroup">
         <button class="opt-btn active" data-val="all">범위 전체</button>
         <button class="opt-btn" data-val="custom">직접 입력</button>
@@ -454,19 +486,22 @@
 </div>
 
 <script src="psychotherapyConceptDB.js"></script>
+<script src="psychotherapyVisualQuizDB.js"></script>
 <script>
 const DB = window.psychotherapyDB;
+const VDB = window.psychotherapyVisualDB;
 const CHAPTERS = DB.chapterTitles;
 
 const state = {
   selected: new Set(),      // 선택된 장 번호들. 비어 있으면 '전체'
   order: 'random',
   direction: 'mixed',
+  composition: 'concept',   // 'concept' | 'visual' | 'mixed'
   countMode: 'all',
-  questions: [],
+  questions: [],            // 각 항목: { kind:'concept'|'visual', q }
   currentQ: 0,
   score: 0,
-  wrong: [],                // 틀린 개념의 conceptId 목록
+  wrong: [],                // 틀린 문항: { kind, ref }
   round: 0,
 };
 let answered = false;        // 현재 문항 응답 여부 (문항 객체가 freeze되어 있어 별도 관리)
@@ -475,6 +510,16 @@ function $(id){ return document.getElementById(id); }
 
 function chapterValue(){ return state.selected.size === 0 ? null : [...state.selected]; }
 function poolCount(){ return DB.getConceptsByChapter(chapterValue()).length; }
+function visualPool(){
+  const chs = state.selected;
+  return VDB.visualQuestions.filter(q => chs.size === 0 || chs.has(q.chapter));
+}
+function visualPoolCount(){ return visualPool().length; }
+function maxCount(){
+  if(state.composition === 'visual') return visualPoolCount();
+  if(state.composition === 'mixed') return poolCount() + visualPoolCount();
+  return poolCount();
+}
 
 function showScreen(name){
   ['setup','quiz','result'].forEach(s => {
@@ -522,10 +567,11 @@ function updateRangeHint(){
     const chs = [...state.selected].sort((a,b) => a-b);
     $('rangeHint').textContent = `선택: ${chs.join(', ')}장 · ${n}개 개념`;
   }
-  $('countMaxHint').textContent = `(최대 ${n})`;
+  const m = maxCount();
+  $('countMaxHint').textContent = `(최대 ${m})`;
   const cc = $('customCount');
-  cc.max = Math.max(n, 1);
-  if(parseInt(cc.value) > n) cc.value = n;
+  cc.max = Math.max(m, 1);
+  if(parseInt(cc.value) > m) cc.value = m;
 }
 
 function setupOptGroup(groupId, onSelect){
@@ -544,30 +590,50 @@ setupOptGroup('countGroup', v => {
   state.countMode = v;
   $('customCount').disabled = (v === 'all');
 });
+setupOptGroup('compGroup', v => { state.composition = v; updateRangeHint(); });
 
 updateRangeHint();
 
+function buildItems(count){
+  const chapter = chapterValue();
+  const comp = state.composition;
+  let concept = [], visual = [];
+  if(comp === 'concept'){
+    concept = DB.createQuizSet({ chapter, count, direction: state.direction, order: state.order });
+  } else if(comp === 'visual'){
+    let pool = (state.order === 'random') ? DB.shuffle(visualPool()) : visualPool().slice();
+    visual = pool.slice(0, count).map(v => VDB.materializeVisualQuestion(v, { shuffleChoices: true }));
+  } else { // mixed
+    const vAvail = visualPoolCount();
+    const vN = Math.min(Math.round(count * 0.4), vAvail);
+    const cN = Math.max(0, count - vN);
+    concept = DB.createQuizSet({ chapter, count: cN, direction: state.direction, order: state.order });
+    visual = DB.shuffle(visualPool()).slice(0, vN).map(v => VDB.materializeVisualQuestion(v, { shuffleChoices: true }));
+  }
+  let items = [
+    ...concept.map(q => ({ kind: 'concept', q })),
+    ...visual.map(q => ({ kind: 'visual', q }))
+  ];
+  if(comp === 'mixed' || state.order === 'random') items = DB.shuffle(items);
+  return items;
+}
+
 $('startBtn').addEventListener('click', () => {
   $('setupErr').textContent = '';
-  const n = poolCount();
-  if(n === 0){
-    $('setupErr').textContent = '선택한 범위에 개념이 없습니다.';
+  const m = maxCount();
+  if(m === 0){
+    $('setupErr').textContent = '선택한 범위에 출제할 문항이 없습니다.';
     return;
   }
-  let count = n;
+  let count = m;
   if(state.countMode === 'custom'){
     count = parseInt($('customCount').value);
     if(!count || count < 1) count = 1;
-    if(count > n) count = n;
+    if(count > m) count = m;
   }
 
   try {
-    state.questions = DB.createQuizSet({
-      chapter: chapterValue(),
-      count: count,
-      direction: state.direction,
-      order: state.order
-    });
+    state.questions = buildItems(count);
   } catch(err){
     $('setupErr').textContent = '문제를 만들 수 없습니다: ' + err.message;
     return;
@@ -589,8 +655,8 @@ $('startBtn').addEventListener('click', () => {
 
 // ---------- QUIZ SCREEN ----------
 function renderQuestion(){
-  const q = state.questions[state.currentQ];
-  const c = DB.getConceptById(q.conceptId);
+  const item = state.questions[state.currentQ];
+  const q = item.q;
   answered = false;
 
   $('progressText').textContent = `${state.currentQ + 1} / ${state.questions.length}`;
@@ -599,15 +665,23 @@ function renderQuestion(){
   $('feedbackBox').innerHTML = '';
   $('nextBtn').classList.add('hidden');
 
-  if(q.direction === 'term-to-definition'){
-    $('promptLabel').textContent = '다음 개념의 설명으로 알맞은 것은?';
-    $('promptArea').innerHTML =
-      `<div class="prompt-word">${c.term}<span class="badge">${c.category}</span></div>`;
+  if(item.kind === 'concept'){
+    const c = DB.getConceptById(q.conceptId);
+    if(q.direction === 'term-to-definition'){
+      $('promptLabel').textContent = '다음 개념의 설명으로 알맞은 것은?';
+      $('promptArea').innerHTML =
+        `<div class="prompt-word">${c.term}<span class="badge">${c.category}</span></div>`;
+    } else {
+      $('promptLabel').textContent = '다음 설명에 해당하는 개념은?';
+      $('promptArea').innerHTML =
+        `<div class="prompt-meaning">${c.definition}</div>` +
+        `<div class="prompt-cat"><span class="badge">${c.category}</span></div>`;
+    }
   } else {
-    $('promptLabel').textContent = '다음 설명에 해당하는 개념은?';
+    $('promptLabel').textContent = `도식 문제 · ${q.typeLabel}`;
     $('promptArea').innerHTML =
-      `<div class="prompt-meaning">${c.definition}</div>` +
-      `<div class="prompt-cat"><span class="badge">${c.category}</span></div>`;
+      `<div class="diagram-wrap">${q.svg}</div>` +
+      `<div class="prompt-vprompt">${q.prompt}</div>`;
   }
 
   const optionsArea = $('optionsArea');
@@ -625,13 +699,16 @@ function selectAnswer(i){
   if(answered) return;
   answered = true;
 
-  const q = state.questions[state.currentQ];
-  const c = DB.getConceptById(q.conceptId);
+  const item = state.questions[state.currentQ];
+  const q = item.q;
   const correct = (i === q.answerIndex);
   if(correct){
     state.score++;
-  } else if(!state.wrong.includes(q.conceptId)){
-    state.wrong.push(q.conceptId);
+  } else {
+    const ref = item.kind === 'concept' ? q.conceptId : q.id;
+    if(!state.wrong.some(w => w.kind === item.kind && w.ref === ref)){
+      state.wrong.push({ kind: item.kind, ref });
+    }
   }
 
   const buttons = $('optionsArea').querySelectorAll('.option-btn');
@@ -644,9 +721,18 @@ function selectAnswer(i){
   const fb = $('feedbackBox');
   fb.classList.add('show');
   fb.classList.add(correct ? 'ok' : 'bad');
-  fb.innerHTML =
-    `<b>${correct ? '정답입니다!' : '오답입니다.'}</b>` +
-    `${c.term}<span class="badge">${c.category}</span> — ${c.definition}`;
+  if(item.kind === 'concept'){
+    const c = DB.getConceptById(q.conceptId);
+    fb.innerHTML =
+      `<b>${correct ? '정답입니다!' : '오답입니다.'}</b>` +
+      `${c.term}<span class="badge">${c.category}</span> — ${c.definition}`;
+  } else {
+    const dw = $('promptArea').querySelector('.diagram-wrap');
+    if(dw) dw.innerHTML = VDB.renderVisual(q.visualId); // 빈칸을 채운 전체 도식 공개
+    fb.innerHTML =
+      `<b>${correct ? '정답입니다!' : '오답입니다.'}</b>` +
+      `정답: ${q.answer} — ${q.explanation}`;
+  }
 
   $('nextBtn').classList.remove('hidden');
 }
@@ -678,15 +764,22 @@ function showResult(){
   $('scoreLabel').textContent = `정답률 ${pct}%`;
 
   const wrong = state.wrong;
-  $('wrongTitle').textContent = `틀린 개념 (${wrong.length}개)`;
+  $('wrongTitle').textContent = `틀린 문항 (${wrong.length}개)`;
   const list = $('wrongList');
   list.innerHTML = '';
-  wrong.forEach(id => {
-    const c = DB.getConceptById(id);
+  wrong.forEach(w => {
     const li = document.createElement('li');
-    li.innerHTML =
-      `<div class="wrong-word">${c.term}<span class="badge">${c.category}</span></div>` +
-      `<div class="wrong-meaning">${c.definition}</div>`;
+    if(w.kind === 'concept'){
+      const c = DB.getConceptById(w.ref);
+      li.innerHTML =
+        `<div class="wrong-word">${c.term}<span class="badge">${c.category}</span></div>` +
+        `<div class="wrong-meaning">${c.definition}</div>`;
+    } else {
+      const vq = VDB.getVisualQuestionById(w.ref);
+      li.innerHTML =
+        `<div class="wrong-word">[도식] ${vq.typeLabel}<span class="badge">${vq.chapterTitle}</span></div>` +
+        `<div class="wrong-meaning">${vq.prompt} → 정답: ${vq.answer}</div>`;
+    }
     list.appendChild(li);
   });
 
@@ -706,14 +799,16 @@ function showResult(){
 }
 
 $('retryWrongBtn').addEventListener('click', () => {
-  const ids = state.wrong.slice();
+  const refs = state.wrong.slice();
   state.round++;
-  let qs = ids.map(id => DB.createMultipleChoiceQuestion({
-    conceptId: id,
-    direction: state.direction
-  }));
-  if(state.order === 'random') qs = DB.shuffle(qs);
-  state.questions = qs;
+  let items = refs.map(w => {
+    if(w.kind === 'concept'){
+      return { kind: 'concept', q: DB.createMultipleChoiceQuestion({ conceptId: w.ref, direction: state.direction }) };
+    }
+    return { kind: 'visual', q: VDB.materializeVisualQuestion(VDB.getVisualQuestionById(w.ref), { shuffleChoices: true }) };
+  });
+  if(state.order === 'random') items = DB.shuffle(items);
+  state.questions = items;
   state.currentQ = 0;
   state.score = 0;
   state.wrong = [];
