@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>상담 및 심리치료 이론 개념 연습</title>
+<title>상담 심리 Quiz</title>
 <style>
   :root{
     --pink:#d6488f;
@@ -139,6 +139,25 @@
     border-color:var(--pink);
     color:#fff;
   }
+  .opt-btn.locked{
+    opacity:.55;
+    cursor:not-allowed;
+    background:#faeef4;
+    color:#b98bab;
+  }
+  .opt-btn.locked:hover{ background:#faeef4; }
+  .opt-btn .soon-tag{
+    display:inline-block;
+    font-size:10.5px;
+    font-weight:700;
+    background:var(--pink-light);
+    color:var(--pink-dark);
+    border-radius:999px;
+    padding:1px 6px;
+    margin-left:6px;
+    vertical-align:middle;
+  }
+  .genre-group .opt-btn{ padding:13px 12px; font-size:14px; }
   .count-row{
     display:flex;
     align-items:center;
@@ -382,15 +401,24 @@
   <header class="top">
     <div class="title-row">
       <img class="mascot-img" src="mascot.png" alt="마스코트">
-      <h1>상담 및 심리치료 이론 개념 연습</h1>
+      <h1>상담 심리 Quiz</h1>
     </div>
-    <p>현대 심리치료와 상담이론 기반 1-14장 핵심개념 연습하기</p>
+    <p>Input과 Output 으로 연결해보기</p>
   </header>
 
   <!-- SETUP SCREEN -->
   <div id="screen-setup" class="screen">
     <div class="card">
-      <h2>1. 연습 범위 (장 선택)</h2>
+      <h2>1. 장르 선택</h2>
+      <div class="opt-group genre-group" id="genreGroup">
+        <button class="opt-btn active" data-val="psychotherapy">현대심리치료와 상담이론<br><span style="font-size:11.5px;opacity:.85;">(상심치)</span></button>
+        <button class="opt-btn" data-val="abnormal">현대 이상심리학<br><span style="font-size:11.5px;opacity:.85;">(이상심리)</span></button>
+      </div>
+      <div style="margin-top:8px;font-size:12px;color:var(--sub);">📚 장르를 바꾸면 장 구성과 문항이 함께 바뀌어요.</div>
+    </div>
+
+    <div class="card">
+      <h2>2. 연습 범위 (장 선택)</h2>
       <div class="preset-grid" id="presetGrid">
         <button class="preset-btn active" data-ch="all">전체</button>
         <!-- 장 버튼은 스크립트에서 생성 -->
@@ -400,7 +428,7 @@
     </div>
 
     <div class="card">
-      <h2>2. 출제 순서</h2>
+      <h2>3. 출제 순서</h2>
       <div class="opt-group" id="orderGroup">
         <button class="opt-btn" data-val="sequential">순서대로</button>
         <button class="opt-btn active" data-val="random">랜덤</button>
@@ -408,7 +436,7 @@
     </div>
 
     <div class="card">
-      <h2>3. 문제 유형</h2>
+      <h2>4. 문제 유형</h2>
       <div class="opt-group" id="typeGroup">
         <button class="opt-btn" data-val="term-to-definition">정의 고르기</button>
         <button class="opt-btn" data-val="definition-to-term">용어 고르기</button>
@@ -417,7 +445,7 @@
     </div>
 
     <div class="card">
-      <h2>4. 문제 구성</h2>
+      <h2>5. 문제 구성</h2>
       <div class="opt-group" id="compGroup">
         <button class="opt-btn active" data-val="concept">개념 문제</button>
         <button class="opt-btn" data-val="visual">도식 문제</button>
@@ -427,7 +455,7 @@
     </div>
 
     <div class="card">
-      <h2>5. 문항 수</h2>
+      <h2>6. 문항 수</h2>
       <div class="opt-group" id="countGroup">
         <button class="opt-btn active" data-val="all">범위 전체</button>
         <button class="opt-btn" data-val="custom">직접 입력</button>
@@ -482,17 +510,24 @@
     <button class="secondary-btn" id="backToSetupBtn">처음 설정으로 돌아가기</button>
   </div>
 
-  <footer class="foot">자료 출처: 현대심리치료와 상담이론 압축 (1~14장 핵심개념)</footer>
+  <footer class="foot" id="foot">자료 출처: 현대심리치료와 상담이론 압축 (1~14장 핵심개념)</footer>
 </div>
 
 <script src="psychotherapyConceptDB.js"></script>
 <script src="psychotherapyVisualQuizDB.js"></script>
+<script src="abnormalConceptDB.js"></script>
+<script src="abnormalVisualQuizDB.js"></script>
 <script>
-const DB = window.psychotherapyDB;
-const VDB = window.psychotherapyVisualDB;
-const CHAPTERS = DB.chapterTitles;
+const GENRES = {
+  psychotherapy: { db: window.psychotherapyDB, vdb: window.psychotherapyVisualDB, source: "현대심리치료와 상담이론 압축 (1~14장 핵심개념)" },
+  abnormal:      { db: window.abnormalDB,       vdb: window.abnormalVisualDB,       source: "현대 이상심리학 (1~15장 핵심개념)" }
+};
+let DB = GENRES.psychotherapy.db;
+let VDB = GENRES.psychotherapy.vdb;
+let CHAPTERS = DB.chapterTitles;
 
 const state = {
+  genre: 'psychotherapy',   // 'psychotherapy'(상심치) | 'abnormal'(이상심리, 준비 중)
   selected: new Set(),      // 선택된 장 번호들. 비어 있으면 '전체'
   order: 'random',
   direction: 'mixed',
@@ -529,14 +564,21 @@ function showScreen(name){
 
 // ---------- SETUP: 장 버튼 생성 ----------
 const grid = $('presetGrid');
-Object.keys(CHAPTERS).map(Number).forEach(ch => {
-  const b = document.createElement('button');
-  b.className = 'preset-btn';
-  b.dataset.ch = String(ch);
-  b.textContent = ch + '장';
-  b.title = CHAPTERS[ch];
-  grid.appendChild(b);
-});
+function buildChapterButtons(){
+  // '전체' 버튼만 남기고 기존 장 버튼 제거 후 현재 장르로 다시 생성
+  grid.querySelectorAll('.preset-btn').forEach(b => {
+    if(b.dataset.ch !== 'all') b.remove();
+  });
+  Object.keys(CHAPTERS).map(Number).forEach(ch => {
+    const b = document.createElement('button');
+    b.className = 'preset-btn';
+    b.dataset.ch = String(ch);
+    b.textContent = ch + '장';
+    b.title = CHAPTERS[ch];
+    grid.appendChild(b);
+  });
+}
+buildChapterButtons();
 
 grid.addEventListener('click', (e) => {
   const btn = e.target.closest('.preset-btn');
@@ -561,8 +603,9 @@ function refreshChapterButtons(){
 
 function updateRangeHint(){
   const n = poolCount();
+  const lastCh = Object.keys(CHAPTERS).map(Number).reduce((a,b) => Math.max(a,b), 1);
   if(state.selected.size === 0){
-    $('rangeHint').textContent = `전체 1~14장 · ${n}개 개념`;
+    $('rangeHint').textContent = `전체 1~${lastCh}장 · ${n}개 개념`;
   } else {
     const chs = [...state.selected].sort((a,b) => a-b);
     $('rangeHint').textContent = `선택: ${chs.join(', ')}장 · ${n}개 개념`;
@@ -583,6 +626,29 @@ function setupOptGroup(groupId, onSelect){
     onSelect(btn.dataset.val);
   });
 }
+
+// 장르 선택 (상심치 ↔ 이상심리 전환)
+function switchGenre(genre){
+  if(!GENRES[genre] || genre === state.genre) return;
+  state.genre = genre;
+  DB = GENRES[genre].db;
+  VDB = GENRES[genre].vdb;
+  CHAPTERS = DB.chapterTitles;
+  state.selected.clear();          // 장르가 바뀌면 장 선택 초기화(전체)
+  buildChapterButtons();
+  refreshChapterButtons();
+  updateRangeHint();
+  $('foot').textContent = '자료 출처: ' + GENRES[genre].source;
+  $('setupErr').textContent = '';
+}
+
+$('genreGroup').addEventListener('click', (e) => {
+  const btn = e.target.closest('.opt-btn');
+  if(!btn) return;
+  document.querySelectorAll('#genreGroup .opt-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  switchGenre(btn.dataset.val);
+});
 
 setupOptGroup('orderGroup', v => state.order = v);
 setupOptGroup('typeGroup', v => state.direction = v);
